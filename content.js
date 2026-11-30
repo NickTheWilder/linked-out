@@ -1,4 +1,10 @@
 const DEFAULT_KEYWORDS = ['crypto', 'ai'];
+const POST_SELECTOR = [
+    'div[data-id^="urn:li:activity"]',
+    '[data-view-name="feed-full-update"]',
+    '[role="listitem"][componentkey^="update-card-focus"]',
+    '[data-testid="mainFeed"] > [role="listitem"]'
+].join(', ');
 let blockedKeywords = [];
 
 /** Load keywords from browser storage */
@@ -27,6 +33,7 @@ function escapeRegex(string) {
 function getPostText(postElement) {
     // Try multiple selectors for different post types
     const selectors = [
+        '[data-testid="expandable-text-box"]',
         '.update-components-text',
         '.break-words',
         '.feed-shared-update-v2__description',
@@ -64,14 +71,10 @@ async function incrementBlockCount(keyword) {
 function processPost(postElement) {
     if (blockedKeywords.length === 0) return;
     if (postElement.dataset.keywordBlockerHidden) return;
-    if (postElement.dataset.keywordBlockerProcessed) return;
 
     const text = getPostText(postElement);
 
-    // Don't mark as processed if no text yet (lazy-loaded placeholder)
     if (!text.trim()) return;
-
-    postElement.dataset.keywordBlockerProcessed = 'true';
 
     const matchedKeyword = findBlockedKeyword(text);
 
@@ -84,8 +87,10 @@ function processPost(postElement) {
 
 /** Find and process all posts in the feed */
 function processAllPosts() {
-    const posts = document.querySelectorAll('div[data-id^="urn:li:activity"]');
-    posts.forEach(processPost);
+    const posts = document.querySelectorAll(POST_SELECTOR);
+    posts.forEach(post => {
+        if (!post.parentElement.closest(POST_SELECTOR)) processPost(post);
+    });
 }
 
 /** Set up MutationObserver to handle dynamically loaded posts */
@@ -115,7 +120,7 @@ function setupObserver() {
         }
     });
 
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.body, { childList: true, characterData: true, subtree: true });
 }
 
 /** Listen for keyword changes from storage */
@@ -123,39 +128,8 @@ function setupStorageListener() {
     browser.storage.onChanged.addListener((changes, area) => {
         if (area === 'local' && changes.keywords) {
             blockedKeywords = changes.keywords.newValue ?? DEFAULT_KEYWORDS;
-            reprocessAllPosts();
+            processAllPosts();
         }
-    });
-}
-
-/** Clear processed flags and re-check all posts */
-function reprocessAllPosts() {
-    const posts = document.querySelectorAll('div[data-id^="urn:li:activity"]');
-    posts.forEach(post => delete post.dataset.keywordBlockerProcessed);
-    processAllPosts();
-}
-
-/** Wait for first post with content to appear */
-function waitForPosts() {
-    return new Promise((resolve) => {
-        const check = () => {
-            const post = document.querySelector('div[data-id^="urn:li:activity"]');
-            return post && getPostText(post);
-        };
-
-        if (check()) {
-            resolve();
-            return;
-        }
-
-        const observer = new MutationObserver(() => {
-            if (check()) {
-                observer.disconnect();
-                resolve();
-            }
-        });
-
-        observer.observe(document.body, { childList: true, subtree: true });
     });
 }
 
@@ -164,9 +138,8 @@ async function init() {
     await loadKeywords();
     setupStorageListener();
 
-    await waitForPosts();
-    processAllPosts();
     setupObserver();
+    processAllPosts();
 }
 
 if (document.readyState === 'loading') {

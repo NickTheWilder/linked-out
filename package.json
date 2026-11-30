@@ -1,0 +1,10 @@
+{
+  "name": "linked-out",
+  "private": true,
+  "scripts": {
+    "test": "node --test content.test.cjs"
+  },
+  "devDependencies": {
+    "jsdom": "^29.1.1"
+  }
+}
